@@ -1,0 +1,138 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"slices"
+
+	"github.com/jeiang/pocket-id-nix/internal/pidapi"
+)
+
+// Managed kinds, in the order they are created.
+const (
+	Groups  = "groups"
+	Clients = "clients"
+)
+
+// Kinds lists the managed kinds in creation order.
+var Kinds = []string{Groups, Clients}
+
+// clientScalars are the client fields compared and sent as given.
+var clientScalars = []string{
+	"name", "description", "backchannelLogoutURL", "isPublic", "pkceEnabled",
+	"requiresReauthentication", "requiresPushedAuthorizationRequests", "skipConsent",
+	"launchURL", "isGroupRestricted", "accessTokenDurationMinutes", "refreshTokenDurationMinutes",
+}
+
+// clientLists are client string lists whose order does not matter.
+var clientLists = []string{"callbackURLs", "logoutCallbackURLs", "allowedUserGroups"}
+
+// LiveObj is one object read from the server.
+type LiveObj struct {
+	ID  string
+	Key string // group name or client ID
+	Raw Doc    // response as returned
+	// View is the object in desired-state shape (groups referenced by name).
+	View Doc
+	// Hash covers View and the client's secret IDs, so server-maintained
+	// fields (last used, user counts) do not stale a plan.
+	Hash string
+	// Protected objects are never deleted: LDAP groups and clients
+	// registered through a metadata document.
+	Protected bool
+	Secrets   []string // client secret IDs
+}
+
+// Snapshot is the live state of every managed kind.
+type Snapshot struct {
+	Objects map[string][]*LiveObj
+}
+
+// Fetch reads every managed kind from the server.
+func Fetch(ctx context.Context, c *pidapi.Client) (*Snapshot, error) {
+	s := &Snapshot{Objects: map[string][]*LiveObj{}}
+	groups, err := c.List(ctx, "/user-groups")
+	if err != nil {
+		return nil, fmt.Errorf("read groups: %w", err)
+	}
+	for _, g := range groups {
+		s.Objects[Groups] = append(s.Objects[Groups], liveGroup(g))
+	}
+	clients, err := c.List(ctx, "/oidc/clients")
+	if err != nil {
+		return nil, fmt.Errorf("read clients: %w", err)
+	}
+	for _, cl := range clients {
+		s.Objects[Clients] = append(s.Objects[Clients], liveClient(cl))
+	}
+	return s, nil
+}
+
+func liveGroup(raw Doc) *LiveObj {
+	claims := Doc{}
+	l, _ := raw["customClaims"].([]any)
+	for _, e := range l {
+		m, _ := e.(map[string]any)
+		claims[str(m["key"])] = m["value"]
+	}
+	view := Doc{"name": raw["name"], "friendlyName": raw["friendlyName"], "customClaims": claims}
+	return &LiveObj{
+		ID: str(raw["id"]), Key: str(raw["name"]), Raw: raw, View: view, Hash: hashOf(view),
+		Protected: raw["ldapId"] != nil,
+	}
+}
+
+func liveClient(raw Doc) *LiveObj {
+	view := Doc{"id": raw["id"]}
+	for _, f := range clientScalars {
+		view[f] = raw[f]
+	}
+	view["callbackURLs"] = sortedList(raw["callbackURLs"])
+	view["logoutCallbackURLs"] = sortedList(raw["logoutCallbackURLs"])
+	var groups []string
+	gl, _ := raw["allowedUserGroups"].([]any)
+	for _, g := range gl {
+		m, _ := g.(map[string]any)
+		groups = append(groups, str(m["name"]))
+	}
+	slices.Sort(groups)
+	view["allowedUserGroups"] = anyList(groups)
+	creds, _ := raw["credentials"].(map[string]any)
+	fed, _ := creds["federatedIdentities"].([]any)
+	if fed == nil {
+		fed = []any{}
+	}
+	view["credentials"] = Doc{"federatedIdentities": fed}
+	var secrets []string
+	sl, _ := creds["secrets"].([]any)
+	for _, e := range sl {
+		m, _ := e.(map[string]any)
+		secrets = append(secrets, str(m["id"]))
+	}
+	return &LiveObj{
+		ID: str(raw["id"]), Key: str(raw["id"]), Raw: raw, View: view,
+		Hash:      hashOf(Doc{"view": view, "secrets": secrets}),
+		Protected: str(raw["clientType"]) == "cimd",
+		Secrets:   secrets,
+	}
+}
+
+// find returns the live objects of kind with key.
+func (s *Snapshot) find(kind, key string) []*LiveObj {
+	var out []*LiveObj
+	for _, o := range s.Objects[kind] {
+		if o.Key == key {
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+func (s *Snapshot) byID(kind, id string) *LiveObj {
+	for _, o := range s.Objects[kind] {
+		if o.ID == id {
+			return o
+		}
+	}
+	return nil
+}
