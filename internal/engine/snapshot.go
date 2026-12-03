@@ -37,8 +37,8 @@ type LiveObj struct {
 	// Hash covers View and the client's secret IDs, so server-maintained
 	// fields (last used, user counts) do not stale a plan.
 	Hash string
-	// Protected objects are never deleted: LDAP groups and clients
-	// registered through a metadata document.
+	// Protected objects are never deleted: LDAP groups while LDAP is on, and
+	// clients registered through a metadata document.
 	Protected bool
 	Secrets   []string // client secret IDs
 }
@@ -51,12 +51,17 @@ type Snapshot struct {
 // Fetch reads every managed kind from the server.
 func Fetch(ctx context.Context, c *pidapi.Client) (*Snapshot, error) {
 	s := &Snapshot{Objects: map[string][]*LiveObj{}}
+	var config []Doc
+	if err := c.Do(ctx, "GET", "/application-configuration", nil, &config); err != nil {
+		return nil, fmt.Errorf("read configuration: %w", err)
+	}
+	ldap := slices.ContainsFunc(config, func(v Doc) bool { return v["key"] == "ldapEnabled" && v["value"] == "true" })
 	groups, err := c.List(ctx, "/user-groups")
 	if err != nil {
 		return nil, fmt.Errorf("read groups: %w", err)
 	}
 	for _, g := range groups {
-		s.Objects[Groups] = append(s.Objects[Groups], liveGroup(g))
+		s.Objects[Groups] = append(s.Objects[Groups], liveGroup(g, ldap))
 	}
 	clients, err := c.List(ctx, "/oidc/clients")
 	if err != nil {
@@ -68,7 +73,9 @@ func Fetch(ctx context.Context, c *pidapi.Client) (*Snapshot, error) {
 	return s, nil
 }
 
-func liveGroup(raw Doc) *LiveObj {
+// liveGroup reads a group. With LDAP on, Pocket ID refuses to change or
+// delete groups synced from LDAP, so those are protected.
+func liveGroup(raw Doc, ldap bool) *LiveObj {
 	claims := Doc{}
 	l, _ := raw["customClaims"].([]any)
 	for _, e := range l {
@@ -78,7 +85,7 @@ func liveGroup(raw Doc) *LiveObj {
 	view := Doc{"name": raw["name"], "friendlyName": raw["friendlyName"], "customClaims": claims}
 	return &LiveObj{
 		ID: str(raw["id"]), Key: str(raw["name"]), Raw: raw, View: view, Hash: hashOf(view),
-		Protected: raw["ldapId"] != nil,
+		Protected: ldap && raw["ldapId"] != nil,
 	}
 }
 

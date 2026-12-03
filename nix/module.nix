@@ -106,7 +106,7 @@ in {
       description = "Pocket ID URL.";
     };
     prune = {
-      groups = lib.mkEnableOption "deleting live groups that are not declared (LDAP groups are kept)";
+      groups = lib.mkEnableOption "deleting live groups that are not declared (LDAP groups are kept while LDAP is on)";
       clients = lib.mkEnableOption "deleting live OIDC clients that are not declared (metadata-document clients are kept)";
     };
     groups = lib.mkOption {

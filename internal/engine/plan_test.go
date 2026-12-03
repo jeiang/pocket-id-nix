@@ -21,8 +21,8 @@ func doc(t *testing.T, s string) Doc {
 func testSnap(t *testing.T) *Snapshot {
 	return &Snapshot{Objects: map[string][]*LiveObj{
 		Groups: {
-			liveGroup(doc(t, `{"id":"g1","name":"admins","friendlyName":"Admins","customClaims":[{"key":"role","value":"admin"}],"ldapId":null}`)),
-			liveGroup(doc(t, `{"id":"g2","name":"ldap-staff","friendlyName":"Staff","customClaims":[],"ldapId":"cn=staff"}`)),
+			liveGroup(doc(t, `{"id":"g1","name":"admins","friendlyName":"Admins","customClaims":[{"key":"role","value":"admin"}],"ldapId":null}`), true),
+			liveGroup(doc(t, `{"id":"g2","name":"ldap-staff","friendlyName":"Staff","customClaims":[],"ldapId":"cn=staff"}`), true),
 		},
 		Clients: {
 			liveClient(doc(t, `{"id":"grafana","name":"Grafana","description":"","callbackURLs":["https://b","https://a"],"logoutCallbackURLs":null,

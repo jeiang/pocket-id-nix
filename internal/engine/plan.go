@@ -151,6 +151,9 @@ func planKind(kind string, snap *Snapshot, want *Desired) (ops, deletes []Op, un
 			for _, e := range opErrs {
 				fail(e)
 			}
+			if ok && matches[0].Protected {
+				fail("Pocket ID refuses to change it (synced from LDAP or a client metadata document)")
+			}
 			if ok {
 				ops = append(ops, op)
 			}

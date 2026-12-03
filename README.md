@@ -75,9 +75,9 @@ Commands: `status`, `import`, `plan [--detailed-exitcode] [--rotate clients/ID]`
 - **Apply is not transactional.** It stops at the first failure and reports
   how many changes were made; the next plan starts from the new live state.
 - **Undeclared objects** are listed in every plan and left alone. Set
-  `pocketId.prune.groups` or `pocketId.prune.clients` to delete them. LDAP
-  groups and clients registered through a metadata document (CIMD) are never
-  deleted or imported. A client may not allow a group that pruning deletes.
+  `pocketId.prune.groups` or `pocketId.prune.clients` to delete them. While
+  LDAP is on, groups synced from LDAP are never changed, deleted or imported;
+  neither are clients registered through a metadata document (CIMD). A client may not allow a group that pruning deletes.
 - Pocket ID rejects or overrides some combinations, so plans reject them:
   `allowedUserGroups` without `isGroupRestricted = true` (Pocket ID clears
   them), and `pkceEnabled = false` on a public client.
