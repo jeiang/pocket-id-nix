@@ -217,6 +217,21 @@ func TestLifecycle(t *testing.T) {
 		app["sink"] = sink
 	})
 
+	t.Run("make confidential", func(t *testing.T) {
+		cliSecret := filepath.Join(t.TempDir(), "cli.json")
+		cli := desired["clients"].([]obj)[1]
+		cli["isPublic"] = false
+		cli["sink"] = obj{"command": []string{"sh", "-c", "cat > " + cliSecret}}
+		if _, err := tryPlan(c, desired); err == nil || !strings.Contains(err.Error(), "--rotate clients/cli") {
+			t.Fatalf("want a missing-secret error, got %v", err)
+		}
+		apply(t, c, mustPlan(t, c, desired, "clients/cli"), true)
+		sunk(t, c, cliSecret, "cli")
+		if p := mustPlan(t, c, desired); len(p.Ops) > 0 {
+			t.Fatalf("plan after apply is not empty: %+v", p.Ops)
+		}
+	})
+
 	t.Run("prune", func(t *testing.T) {
 		desired["groups"] = desired["groups"].([]obj)[:1]
 		app["allowedUserGroups"] = []string{"admins"}

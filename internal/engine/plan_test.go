@@ -147,6 +147,22 @@ func TestReferenceToPrunedGroupFails(t *testing.T) {
 	}
 }
 
+func TestConfidentialClientNeedsASecret(t *testing.T) {
+	snap := testSnap(t)
+	snap.Objects[Clients] = append(snap.Objects[Clients], liveClient(doc(t, `{"id":"cli","name":"CLI","isPublic":true,"pkceEnabled":true,"clientType":"standard","credentials":{}}`)))
+	desired := `{"clients":[{"id":"cli","isPublic":false,"sink":{"command":["true"]}}]}`
+	if _, err := plan(t, snap, desired, nil); err == nil || !strings.Contains(err.Error(), "--rotate clients/cli") {
+		t.Fatalf("want a missing-secret error, got %v", err)
+	}
+	p, err := plan(t, snap, desired, map[string]bool{"clients/cli": true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Ops) != 2 || p.Ops[0].Action != "update" || p.Ops[1].Action != "rotate" {
+		t.Fatalf("want an update then a rotation, got %+v", p.Ops)
+	}
+}
+
 func TestSecretsNeedASink(t *testing.T) {
 	_, err := plan(t, testSnap(t), `{"clients":[{"id":"new","name":"New"}]}`, nil)
 	if err == nil || !strings.Contains(err.Error(), "needs a sink") {

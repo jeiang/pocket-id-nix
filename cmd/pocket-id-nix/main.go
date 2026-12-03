@@ -110,13 +110,13 @@ func run(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 	c.register(fs)
 	switch cmd {
 	case "status":
-		if err := fs.Parse(args); err != nil {
+		if err := parse(fs, args); err != nil {
 			return 2, err
 		}
 		return 0, status(ctx, &c, stdout)
 	case "import":
 		out := fs.String("o", "", "write the Nix module here instead of stdout")
-		if err := fs.Parse(args); err != nil {
+		if err := parse(fs, args); err != nil {
 			return 2, err
 		}
 		return 0, importCmd(ctx, &c, *out, stdout)
@@ -126,7 +126,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 		detailed := fs.Bool("detailed-exitcode", false, "exit 2 when the plan has changes")
 		rotate := rotateFlag{}
 		fs.Var(rotate, "rotate", "replace the secret of clients/ID (repeatable)")
-		if err := fs.Parse(args); err != nil {
+		if err := parse(fs, args); err != nil {
 			return 2, err
 		}
 		p, err := makePlan(ctx, &c, *desired, rotate)
@@ -148,7 +148,7 @@ func run(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 		allowRisky := fs.Bool("allow-risky", false, "make risky changes (deletes, secret rotation, wider access)")
 		rotate := rotateFlag{}
 		fs.Var(rotate, "rotate", "with -c: replace the secret of clients/ID (repeatable)")
-		if err := fs.Parse(args); err != nil {
+		if err := parse(fs, args); err != nil {
 			return 2, err
 		}
 		var p *engine.Plan
@@ -178,6 +178,23 @@ func run(ctx context.Context, args []string, stdout io.Writer) (int, error) {
 		return 0, engine.Apply(ctx, cl, p, engine.ApplyOptions{AllowRisky: *allowRisky, Log: stdout})
 	}
 	return 2, fmt.Errorf("unknown command %q\n\n%s", cmd, usage)
+}
+
+// parse parses flags before and after positional arguments, which stay in
+// fs.Args().
+func parse(fs *flag.FlagSet, args []string) error {
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return err
+		}
+		if fs.NArg() == 0 {
+			break
+		}
+		pos = append(pos, fs.Arg(0))
+		args = fs.Args()[1:]
+	}
+	return fs.Parse(append([]string{"--"}, pos...))
 }
 
 func status(ctx context.Context, c *common, w io.Writer) error {

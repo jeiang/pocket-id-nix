@@ -41,6 +41,8 @@ type LiveObj struct {
 	// clients registered through a metadata document.
 	Protected bool
 	Secrets   []string // client secret IDs
+	// ActiveSecrets counts the client secrets that have not expired.
+	ActiveSecrets int
 }
 
 // Snapshot is the live state of every managed kind.
@@ -111,16 +113,21 @@ func liveClient(raw Doc) *LiveObj {
 	}
 	view["credentials"] = Doc{"federatedIdentities": fed}
 	var secrets []string
+	active := 0
 	sl, _ := creds["secrets"].([]any)
 	for _, e := range sl {
 		m, _ := e.(map[string]any)
 		secrets = append(secrets, str(m["id"]))
+		if boolOf(m["isActive"]) {
+			active++
+		}
 	}
 	return &LiveObj{
 		ID: str(raw["id"]), Key: str(raw["id"]), Raw: raw, View: view,
-		Hash:      hashOf(Doc{"view": view, "secrets": secrets}),
-		Protected: str(raw["clientType"]) == "cimd",
-		Secrets:   secrets,
+		Hash:          hashOf(Doc{"view": view, "secrets": secrets}),
+		Protected:     str(raw["clientType"]) == "cimd",
+		Secrets:       secrets,
+		ActiveSecrets: active,
 	}
 }
 

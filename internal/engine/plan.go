@@ -114,6 +114,7 @@ func MakePlan(snap *Snapshot, want *Desired, rotate map[string]bool) (*Plan, err
 	}
 	rotates, rotErrs := planRotations(snap, want, rotate)
 	errs = append(errs, rotErrs...)
+	errs = append(errs, checkSecretless(snap, byKind[Clients], rotate)...)
 	if len(errs) > 0 {
 		sort.Strings(errs)
 		return nil, fmt.Errorf("invalid desired state:\n  %s", strings.Join(errs, "\n  "))
@@ -327,6 +328,21 @@ func planRotations(snap *Snapshot, want *Desired, rotate map[string]bool) ([]Op,
 		}
 	}
 	return ops, errs
+}
+
+// checkSecretless rejects making a client confidential while it has no
+// secret to authenticate with, unless the plan rotates one in.
+func checkSecretless(snap *Snapshot, ops []Op, rotate map[string]bool) []string {
+	var errs []string
+	for _, op := range ops {
+		if op.Action != "update" || boolOf(op.Body["isPublic"]) || hasFederated(op.Body) || rotate[Clients+"/"+op.Key] {
+			continue
+		}
+		if o := snap.byID(Clients, op.LiveID); boolOf(o.View["isPublic"]) && o.ActiveSecrets == 0 {
+			errs = append(errs, fmt.Sprintf("clients %q: a confidential client needs a secret; plan with --rotate clients/%s (and a sink)", op.Key, op.Key))
+		}
+	}
+	return errs
 }
 
 // checkRefs verifies that every group a declared client allows (declared, or
