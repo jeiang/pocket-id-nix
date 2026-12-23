@@ -15,7 +15,7 @@ import (
 
 // PinnedVersion is the Pocket ID version pocket-id-nix is built against. The
 // flake checks that its nixpkgs pocket-id package has this version.
-const PinnedVersion = "2.19.3"
+const PinnedVersion = "3.2.0"
 
 // Client sends JSON requests to one Pocket ID server.
 type Client struct {
@@ -65,14 +65,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return fmt.Errorf("%s %s: read body: %w", method, path, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		var e struct {
-			Error string `json:"error"`
-		}
-		msg := strings.TrimSpace(string(data))
-		if json.Unmarshal(data, &e) == nil && e.Error != "" {
-			msg = e.Error
-		}
-		return &HTTPError{Method: method, Path: path, Status: resp.StatusCode, Message: msg}
+		return &HTTPError{Method: method, Path: path, Status: resp.StatusCode, Message: problem(data)}
 	}
 	if out == nil || len(bytes.TrimSpace(data)) == 0 {
 		return nil
@@ -83,6 +76,29 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 		return fmt.Errorf("%s %s: decode body: %w", method, path, err)
 	}
 	return nil
+}
+
+// problem is the message in an RFC 9457 problem body with the fields it
+// rejects, or the body as it is.
+func problem(data []byte) string {
+	var p struct {
+		Detail string `json:"detail"`
+		Errors []struct {
+			Field   string `json:"field"`
+			Message string `json:"message"`
+		} `json:"errors"`
+	}
+	if json.Unmarshal(data, &p) != nil || p.Detail == "" {
+		return strings.TrimSpace(string(data))
+	}
+	if len(p.Errors) == 0 {
+		return p.Detail
+	}
+	fields := make([]string, len(p.Errors))
+	for i, e := range p.Errors {
+		fields[i] = e.Field + ": " + e.Message
+	}
+	return p.Detail + " (" + strings.Join(fields, "; ") + ")"
 }
 
 // List reads every page of a paginated collection, sorted by name.

@@ -25,9 +25,10 @@ func testSnap(t *testing.T) *Snapshot {
 			liveGroup(doc(t, `{"id":"g2","name":"ldap-staff","friendlyName":"Staff","customClaims":[],"ldapId":"cn=staff"}`), true),
 		},
 		Clients: {
-			liveClient(doc(t, `{"id":"grafana","name":"Grafana","description":"","callbackURLs":["https://b","https://a"],"logoutCallbackURLs":null,
+			liveClient(doc(t, `{"id":"grafana","name":"Grafana","notes":"","disabled":true,"callbackURLs":["https://b","https://a"],"logoutCallbackURLs":null,
 				"backchannelLogoutURL":"","isPublic":false,"pkceEnabled":false,"requiresReauthentication":false,
-				"requiresPushedAuthorizationRequests":false,"skipConsent":false,"launchURL":null,"isGroupRestricted":true,
+				"requiresPushedAuthorizationRequests":false,"skipConsent":false,"deviceCodeEnabled":true,"tokenSigningAlg":"",
+				"claimMappingPolicyId":"","launchURL":null,"isGroupRestricted":true,
 				"accessTokenDurationMinutes":60,"refreshTokenDurationMinutes":43200,"hasLogo":true,"clientType":"standard",
 				"credentials":{"secrets":[{"id":"s1"}]},"allowedUserGroups":[{"id":"g1","name":"admins"}]}`)),
 			liveClient(doc(t, `{"id":"https://app.example/cimd.json","name":"CIMD","clientType":"cimd","credentials":{}}`)),
@@ -70,12 +71,12 @@ func TestImportRoundTripHasNoChanges(t *testing.T) {
 }
 
 func TestUndeclaredFieldsKeepLiveValues(t *testing.T) {
-	p, err := plan(t, testSnap(t), `{"clients":[{"id":"grafana","description":"dashboards"}]}`, nil)
+	p, err := plan(t, testSnap(t), `{"clients":[{"id":"grafana","notes":"dashboards"}]}`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(p.Ops) != 1 || len(p.Ops[0].Changes) != 1 || p.Ops[0].Changes[0].Path != "description" {
-		t.Fatalf("want one description change, got %+v", p.Ops)
+	if len(p.Ops) != 1 || len(p.Ops[0].Changes) != 1 || p.Ops[0].Changes[0].Path != "notes" {
+		t.Fatalf("want one notes change, got %+v", p.Ops)
 	}
 	body := p.Ops[0].Body
 	if !boolOf(body["isGroupRestricted"]) || len(stringsOf(body["allowedUserGroups"])) != 1 {
@@ -101,6 +102,7 @@ func TestAccessWideningIsRisky(t *testing.T) {
 	cases := map[string]string{
 		"group restriction off": `{"id":"grafana","isGroupRestricted":false,"allowedUserGroups":[]}`,
 		"public":                `{"id":"grafana","isPublic":true}`,
+		"back on":               `{"id":"grafana","disabled":false}`,
 		"new callback URL":      `{"id":"grafana","callbackURLs":["https://a","https://b","https://evil"]}`,
 	}
 	for name, c := range cases {
