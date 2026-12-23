@@ -5,7 +5,7 @@ Declare Pocket ID user groups and OIDC clients in Nix, then `plan` and
 state file: every plan compares the declaration with the live server.
 
 Each pocket-id-nix version is built for exactly one Pocket ID version
-(currently **2.19.1**) and refuses to talk to a server running another version
+(currently **2.19.3**) and refuses to talk to a server running another version
 unless you pass `--ignore-version`.
 
 ## What it manages
@@ -50,7 +50,7 @@ pocket-id-nix apply plan.json                 # or: pocket-id-nix apply -c resul
 ```
 
 The API key is the server's `STATIC_API_KEY` or an admin's API key. Pocket ID
-2.19.1 has no read-only keys, so even `plan` needs an admin key.
+has no read-only keys, so even `plan` needs an admin key.
 
 Start from the live server: `pocket-id-nix import --server https://auth.example.com -o pocket-id.nix`
 writes a module that declares the current groups and clients; a plan with it
