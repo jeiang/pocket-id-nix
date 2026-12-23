@@ -78,7 +78,7 @@ func converge(t *testing.T, c *pidapi.Client, desired any, risky bool) {
 func live(t *testing.T, c *pidapi.Client, id string) map[string]any {
 	t.Helper()
 	var d map[string]any
-	if err := c.Do(context.Background(), "GET", "/oidc/clients/"+id, nil, &d); err != nil {
+	if err := c.Do(context.Background(), "GET", "/admin/clients/"+id, nil, &d); err != nil {
 		t.Fatal(err)
 	}
 	return d
@@ -121,7 +121,7 @@ func TestLifecycle(t *testing.T) {
 	sink := obj{"command": []string{"sh", "-c", "cat > " + secretFile}}
 
 	app := obj{
-		"id": "app", "name": "App", "description": "first",
+		"id": "app", "name": "App", "notes": "first", "deviceCodeEnabled": false, "tokenSigningAlg": "ES256",
 		"callbackURLs":      []string{"https://app.test/cb", "https://app.test/cb2"},
 		"isGroupRestricted": true, "allowedUserGroups": []string{"admins"},
 		"accessTokenDurationMinutes": 30,
@@ -154,7 +154,7 @@ func TestLifecycle(t *testing.T) {
 	})
 
 	t.Run("update", func(t *testing.T) {
-		app["description"] = "second"
+		app["notes"] = "second"
 		app["allowedUserGroups"] = []string{"admins", "viewers"}
 		desired["groups"].([]obj)[0]["customClaims"] = obj{"team": "ops"}
 		p := mustPlan(t, c, desired)
@@ -162,6 +162,27 @@ func TestLifecycle(t *testing.T) {
 			t.Fatalf("want two safe updates, got %+v", p.Ops)
 		}
 		converge(t, c, desired, false)
+	})
+
+	// The group list leaves notes out, so the tool cannot send them back.
+	t.Run("keeps group notes", func(t *testing.T) {
+		groups, err := c.List(context.Background(), "/admin/user-groups")
+		if err != nil {
+			t.Fatal(err)
+		}
+		path := "/admin/user-groups/" + groups[0]["id"].(string)
+		if err := c.Do(context.Background(), "PATCH", path, obj{"notes": "written by hand"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		desired["groups"].([]obj)[0]["friendlyName"] = "Administrators"
+		converge(t, c, desired, false)
+		var g obj
+		if err := c.Do(context.Background(), "GET", path, nil, &g); err != nil {
+			t.Fatal(err)
+		}
+		if g["friendlyName"] != "Administrators" || g["notes"] != "written by hand" {
+			t.Fatalf("group is %v, want the new name and the old notes", g)
+		}
 	})
 
 	t.Run("risky refused", func(t *testing.T) {
@@ -177,11 +198,9 @@ func TestLifecycle(t *testing.T) {
 	})
 
 	t.Run("stale", func(t *testing.T) {
-		app["description"] = "third"
+		app["notes"] = "third"
 		p := mustPlan(t, c, desired)
-		body := live(t, c, "app")
-		body["description"] = "changed elsewhere"
-		if err := c.Do(context.Background(), "PUT", "/oidc/clients/app", body, nil); err != nil {
+		if err := c.Do(context.Background(), "PATCH", "/admin/clients/app", obj{"notes": "changed elsewhere"}, nil); err != nil {
 			t.Fatal(err)
 		}
 		err := engine.Apply(context.Background(), c, p, engine.ApplyOptions{Log: io.Discard})

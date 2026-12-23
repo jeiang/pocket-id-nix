@@ -81,7 +81,7 @@ func (a *applier) do(ctx context.Context, op *Op) error {
 	switch op.Kind + "/" + op.Action {
 	case "groups/create":
 		var resp Doc
-		if err := a.c.Do(ctx, "POST", "/user-groups", groupBody(op.Body), &resp); err != nil {
+		if err := a.c.Do(ctx, "POST", "/admin/user-groups", groupBody(op.Body), &resp); err != nil {
 			return err
 		}
 		id := str(resp["id"])
@@ -92,7 +92,7 @@ func (a *applier) do(ctx context.Context, op *Op) error {
 		return nil
 	case "groups/update":
 		if changed(op, "name", "friendlyName") {
-			if err := a.c.Do(ctx, "PUT", "/user-groups/"+op.LiveID, groupBody(op.Body), nil); err != nil {
+			if err := a.c.Do(ctx, "PATCH", "/admin/user-groups/"+op.LiveID, groupBody(op.Body), nil); err != nil {
 				return err
 			}
 		}
@@ -101,13 +101,12 @@ func (a *applier) do(ctx context.Context, op *Op) error {
 		}
 		return nil
 	case "groups/delete":
-		return a.c.Do(ctx, "DELETE", "/user-groups/"+op.LiveID, nil, nil)
+		return a.c.Do(ctx, "DELETE", "/admin/user-groups/"+op.LiveID, nil, nil)
 	case "clients/create":
 		return a.createClient(ctx, op)
 	case "clients/update":
 		if changed(op, slices.DeleteFunc(slices.Clone(clientFields), func(f string) bool { return f == "allowedUserGroups" })...) {
-			live := a.snap.byID(Clients, op.LiveID)
-			if err := a.c.Do(ctx, "PUT", "/oidc/clients/"+op.LiveID, clientBody(op.Body, live.Raw), nil); err != nil {
+			if err := a.c.Do(ctx, "PATCH", "/admin/clients/"+op.LiveID, clientBody(op.Body), nil); err != nil {
 				return err
 			}
 		}
@@ -118,7 +117,7 @@ func (a *applier) do(ctx context.Context, op *Op) error {
 	case "clients/rotate":
 		return a.rotate(ctx, op)
 	case "clients/delete":
-		return a.c.Do(ctx, "DELETE", "/oidc/clients/"+op.LiveID, nil, nil)
+		return a.c.Do(ctx, "DELETE", "/admin/clients/"+op.LiveID, nil, nil)
 	}
 	return fmt.Errorf("unknown change %s %s", op.Action, op.Kind)
 }
@@ -152,12 +151,11 @@ func (a *applier) putClaims(ctx context.Context, id string, d Doc) error {
 	for _, k := range keys {
 		body = append(body, Doc{"key": k, "value": claims[k]})
 	}
-	return a.c.Do(ctx, "PUT", "/custom-claims/user-group/"+id, body, nil)
+	return a.c.Do(ctx, "PUT", "/admin/custom-claims/user-group/"+id, body, nil)
 }
 
-// clientBody is the create or update request for a client. Pocket ID resets
-// omitted fields, so the logo flags are sent back as they are live.
-func clientBody(d Doc, live Doc) Doc {
+// clientBody is the create request or the merge patch for a client.
+func clientBody(d Doc) Doc {
 	out := Doc{}
 	for _, f := range append(slices.Clone(clientScalars), "callbackURLs", "logoutCallbackURLs") {
 		if v, ok := d[f]; ok && v != nil {
@@ -170,8 +168,6 @@ func clientBody(d Doc, live Doc) Doc {
 		fed = []any{}
 	}
 	out["credentials"] = Doc{"federatedIdentities": fed}
-	out["hasLogo"] = boolOf(live["hasLogo"])
-	out["hasDarkLogo"] = boolOf(live["hasDarkLogo"])
 	return out
 }
 
@@ -184,7 +180,7 @@ func (a *applier) putAllowedGroups(ctx context.Context, clientID string, d Doc) 
 		}
 		ids = append(ids, id)
 	}
-	return a.c.Do(ctx, "PUT", "/oidc/clients/"+clientID+"/allowed-user-groups", Doc{"userGroupIds": ids}, nil)
+	return a.c.Do(ctx, "PUT", "/admin/clients/"+clientID+"/allowed-user-groups", Doc{"userGroupIds": ids}, nil)
 }
 
 func (a *applier) groupID(name string) (string, error) {
@@ -199,15 +195,15 @@ func (a *applier) groupID(name string) (string, error) {
 }
 
 func (a *applier) createClient(ctx context.Context, op *Op) error {
-	body := clientBody(op.Body, nil)
+	body := clientBody(op.Body)
 	body["id"] = op.Key
 	var resp Doc
-	if err := a.c.Do(ctx, "POST", "/oidc/clients", body, &resp); err != nil {
+	if err := a.c.Do(ctx, "POST", "/admin/clients", body, &resp); err != nil {
 		return err
 	}
 	if !boolOf(op.Body["isPublic"]) {
 		created, _ := resp["createdSecret"].(map[string]any)
-		secretsPath := "/oidc/clients/" + op.Key + "/secrets"
+		secretsPath := "/admin/clients/" + op.Key + "/secrets"
 		switch {
 		case op.Body["sink"] != nil:
 			if created == nil {
@@ -233,7 +229,7 @@ func (a *applier) createClient(ctx context.Context, op *Op) error {
 
 // undoClient deletes a client whose secret could not be recorded.
 func (a *applier) undoClient(ctx context.Context, id string, cause error) error {
-	if err := a.c.Do(ctx, "DELETE", "/oidc/clients/"+id, nil, nil); err != nil {
+	if err := a.c.Do(ctx, "DELETE", "/admin/clients/"+id, nil, nil); err != nil {
 		return errors.Join(cause, fmt.Errorf("delete new client %s: %w", id, err))
 	}
 	return fmt.Errorf("%w (new client deleted)", cause)
@@ -242,7 +238,7 @@ func (a *applier) undoClient(ctx context.Context, id string, cause error) error 
 // rotate creates a secret, hands it to the sink, then deletes the old ones.
 // If the sink fails, the new secret is deleted and the old ones stay.
 func (a *applier) rotate(ctx context.Context, op *Op) error {
-	path := "/oidc/clients/" + op.LiveID + "/secrets"
+	path := "/admin/clients/" + op.LiveID + "/secrets"
 	var created Doc
 	if err := a.c.Do(ctx, "POST", path, Doc{}, &created); err != nil {
 		return err

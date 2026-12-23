@@ -57,7 +57,8 @@
         description = "Client ID; identifies the client. Chosen at creation (2-128 characters).";
       };
       name = optional t.str "Display name. Required to create the client.";
-      description = optional t.str "Description.";
+      notes = optional t.str "Notes, shown only to admins.";
+      disabled = optional t.bool "Nobody can sign in through this client, and its users are signed out. Turning it back on is a risky change.";
       callbackURLs = optional (t.listOf t.str) "Allowed redirect URIs (order does not matter).";
       logoutCallbackURLs = optional (t.listOf t.str) "Allowed post-logout redirect URIs (order does not matter).";
       backchannelLogoutURL = optional t.str "Back-channel logout URL.";
@@ -66,6 +67,9 @@
       requiresReauthentication = optional t.bool "Ask users to authenticate again on every authorization.";
       requiresPushedAuthorizationRequests = optional t.bool "Require pushed authorization requests (PAR).";
       skipConsent = optional t.bool "Skip the consent screen.";
+      deviceCodeEnabled = optional t.bool "Allow the device code flow (on for new clients).";
+      tokenSigningAlg = optional t.str "Algorithm that signs the client's tokens, such as ES256. Empty for the server's default.";
+      claimMappingPolicyId = optional t.str "ID of the claim mapping policy. Empty for the default policy.";
       launchURL = optional t.str "URL the Pocket ID dashboard opens for this client.";
       isGroupRestricted = optional t.bool "Only members of allowedUserGroups may sign in.";
       allowedUserGroups = optional (t.listOf t.str) "Names of the groups that may sign in (needs isGroupRestricted = true). Declared groups replace the live list.";

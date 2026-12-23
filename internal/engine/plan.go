@@ -275,6 +275,9 @@ func clientRisks(live, m Doc) []string {
 	if !boolOf(live["isPublic"]) && boolOf(m["isPublic"]) {
 		out = append(out, "makes the client public: no secret is needed to use it")
 	}
+	if boolOf(live["disabled"]) && !boolOf(m["disabled"]) {
+		out = append(out, "turns a disabled client back on")
+	}
 	old := stringsOf(live["callbackURLs"])
 	var added []string
 	for _, u := range stringsOf(m["callbackURLs"]) {

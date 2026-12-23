@@ -5,7 +5,7 @@ Declare Pocket ID user groups and OIDC clients in Nix, then `plan` and
 state file: every plan compares the declaration with the live server.
 
 Each pocket-id-nix version is built for exactly one Pocket ID version
-(currently **2.19.3**) and refuses to talk to a server running another version
+(currently **3.2.0**) and refuses to talk to a server running another version
 unless you pass `--ignore-version`.
 
 ## What it manages
@@ -13,15 +13,16 @@ unless you pass `--ignore-version`.
 | Option (`pocketId.*`) | Pocket ID object | Identity |
 |---|---|---|
 | `groups.<k>` | user groups: `friendlyName`, `customClaims` | `name` (defaults to `<k>`) |
-| `clients.<k>` | OIDC clients: every field of the client form, `allowedUserGroups` (by group name), federated credentials | `id` (the client ID) |
+| `clients.<k>` | clients: every field of the client form, `allowedUserGroups` (by group name), federated credentials | `id` (the client ID) |
 
 `<k>` is only a Nix handle. Field names are the Pocket ID API's (see
 `nix/module.nix`). Clients are created with the declared `id`, so client IDs
 that consumers hard-code stay valid.
 
-Not managed: users and group membership, client logos, client secrets other
-than through `sink` and `--rotate`, SCIM providers, APIs, signup tokens,
-application configuration (set it with `services.pocket-id.settings`).
+Not managed: users and group membership, group notes, client logos, client
+secrets other than through `sink` and `--rotate`, SCIM providers, APIs, claim
+mapping policies, signup tokens, application configuration (set it with
+`services.pocket-id.settings`).
 
 ## Use
 
@@ -49,8 +50,7 @@ pocket-id-nix plan  -c result -o plan.json    # read-only
 pocket-id-nix apply plan.json                 # or: pocket-id-nix apply -c result
 ```
 
-The API key is the server's `STATIC_API_KEY` or an admin's API key. Pocket ID
-has no read-only keys, so even `plan` needs an admin key.
+The API key is the server's `STATIC_API_KEY` or an admin's API key.
 
 Start from the live server: `pocket-id-nix import --server https://auth.example.com -o pocket-id.nix`
 writes a module that declares the current groups and clients; a plan with it
@@ -61,17 +61,17 @@ Commands: `status`, `import`, `plan [--detailed-exitcode] [--rotate clients/ID]`
 
 ## How changes are made
 
-- **Undeclared fields keep their live values.** Pocket ID resets omitted
-  fields on update, so updates send the live client with the declared fields
-  on top. Declared lists (`callbackURLs`, `allowedUserGroups`,
+- **Undeclared fields keep their live values.** Updates are JSON merge
+  patches, so Pocket ID also keeps every field this tool does not know.
+  Declared lists (`callbackURLs`, `allowedUserGroups`,
   `federatedIdentities`) and `customClaims` replace the live value.
 - **Group membership** is not touched; users join groups through signup
   tokens, the dashboard or LDAP.
 - **Stale plans are refused.** The plan stores a hash of each object; apply
   re-reads them and stops if any changed.
 - **Risky changes need `--allow-risky`:** deletes, secret rotation, turning
-  a client's `isGroupRestricted` off, making a client public, and adding
-  callback URLs to an existing client.
+  a client's `isGroupRestricted` off, making a client public, turning a
+  disabled client back on, and adding callback URLs to an existing client.
 - **Apply is not transactional.** It stops at the first failure and reports
   how many changes were made; the next plan starts from the new live state.
 - **Undeclared objects** are listed in every plan and left alone. Set
@@ -113,5 +113,5 @@ just server-test   # plan/apply tests against a throwaway local Pocket ID
 2. Read the diff of `backend/internal/dto` (`oidc_dto.go`,
    `user_group_dto.go`, `custom_claim_dto.go`) between the releases. Add new
    request fields to `clientScalars` in `internal/engine/snapshot.go` and to
-   `nix/module.nix`; a field missing there is reset on every update.
+   `nix/module.nix`; a field missing there cannot be declared.
 3. `just check` and `just server-test`.

@@ -19,8 +19,9 @@ var Kinds = []string{Groups, Clients}
 
 // clientScalars are the client fields compared and sent as given.
 var clientScalars = []string{
-	"name", "description", "backchannelLogoutURL", "isPublic", "pkceEnabled",
+	"name", "notes", "disabled", "backchannelLogoutURL", "isPublic", "pkceEnabled",
 	"requiresReauthentication", "requiresPushedAuthorizationRequests", "skipConsent",
+	"deviceCodeEnabled", "tokenSigningAlg", "claimMappingPolicyId",
 	"launchURL", "isGroupRestricted", "accessTokenDurationMinutes", "refreshTokenDurationMinutes",
 }
 
@@ -31,7 +32,6 @@ var clientLists = []string{"callbackURLs", "logoutCallbackURLs", "allowedUserGro
 type LiveObj struct {
 	ID  string
 	Key string // group name or client ID
-	Raw Doc    // response as returned
 	// View is the object in desired-state shape (groups referenced by name).
 	View Doc
 	// Hash covers View and the client's secret IDs, so server-maintained
@@ -54,18 +54,18 @@ type Snapshot struct {
 func Fetch(ctx context.Context, c *pidapi.Client) (*Snapshot, error) {
 	s := &Snapshot{Objects: map[string][]*LiveObj{}}
 	var config []Doc
-	if err := c.Do(ctx, "GET", "/application-configuration", nil, &config); err != nil {
+	if err := c.Do(ctx, "GET", "/admin/application-configuration", nil, &config); err != nil {
 		return nil, fmt.Errorf("read configuration: %w", err)
 	}
 	ldap := slices.ContainsFunc(config, func(v Doc) bool { return v["key"] == "ldapEnabled" && v["value"] == "true" })
-	groups, err := c.List(ctx, "/user-groups")
+	groups, err := c.List(ctx, "/admin/user-groups")
 	if err != nil {
 		return nil, fmt.Errorf("read groups: %w", err)
 	}
 	for _, g := range groups {
 		s.Objects[Groups] = append(s.Objects[Groups], liveGroup(g, ldap))
 	}
-	clients, err := c.List(ctx, "/oidc/clients")
+	clients, err := c.List(ctx, "/admin/clients")
 	if err != nil {
 		return nil, fmt.Errorf("read clients: %w", err)
 	}
@@ -86,7 +86,7 @@ func liveGroup(raw Doc, ldap bool) *LiveObj {
 	}
 	view := Doc{"name": raw["name"], "friendlyName": raw["friendlyName"], "customClaims": claims}
 	return &LiveObj{
-		ID: str(raw["id"]), Key: str(raw["name"]), Raw: raw, View: view, Hash: hashOf(view),
+		ID: str(raw["id"]), Key: str(raw["name"]), View: view, Hash: hashOf(view),
 		Protected: ldap && raw["ldapId"] != nil,
 	}
 }
@@ -123,7 +123,7 @@ func liveClient(raw Doc) *LiveObj {
 		}
 	}
 	return &LiveObj{
-		ID: str(raw["id"]), Key: str(raw["id"]), Raw: raw, View: view,
+		ID: str(raw["id"]), Key: str(raw["id"]), View: view,
 		Hash:          hashOf(Doc{"view": view, "secrets": secrets}),
 		Protected:     str(raw["clientType"]) == "cimd",
 		Secrets:       secrets,
