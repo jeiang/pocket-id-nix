@@ -15,7 +15,7 @@ import (
 
 // PinnedVersion is the Pocket ID version pocket-id-nix is built against. The
 // flake checks that its nixpkgs pocket-id package has this version.
-const PinnedVersion = "3.2.0"
+const PinnedVersion = "3.3.0"
 
 // Client sends JSON requests to one Pocket ID server.
 type Client struct {

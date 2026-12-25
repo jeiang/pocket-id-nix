@@ -5,7 +5,7 @@ Declare Pocket ID user groups and OIDC clients in Nix, then `plan` and
 state file: every plan compares the declaration with the live server.
 
 Each pocket-id-nix version is built for exactly one Pocket ID version
-(currently **3.2.0**) and refuses to talk to a server running another version
+(currently **3.3.0**) and refuses to talk to a server running another version
 unless you pass `--ignore-version`.
 
 ## What it manages
